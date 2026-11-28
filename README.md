@@ -776,3 +776,33 @@ The current application boundary is a local declarative allowlist. For stronger 
 - OpenAI tunnel client: https://github.com/openai/tunnel-client
 - OpenAI Secure MCP Tunnel guide: https://developers.openai.com/api/docs/guides/secure-mcp-tunnels
 - MCP TypeScript SDK: https://github.com/modelcontextprotocol/typescript-sdk
+
+
+### Opt-in Local Build workspace text operations (candidate)
+
+A project can opt into workspace access with `workspace.read_paths` and
+`workspace.write_paths`. Empty or absent lists refuse access. Rules are exact
+portable relative paths, or a directory and descendants when suffixed by `/`.
+Only valid UTF-8 regular files up to 512 KiB are admitted. Protected metadata,
+credential names, traversal, ADS/device names, links/junctions and hard-linked
+files are refused. Use distinct non-overlapping project roots.
+
+- `local_build_read_file(project, path)`: returns exact text and SHA-256.
+- `local_build_write_file(project, path, expected_sha256, text)`: existing
+  files require the exact old SHA-256; explicit null creates a new file without
+  clobbering. Parent directory must exist. Conflicts do not overwrite.
+- `local_build_make_directory(project, path)`: create one allowed directory.
+
+No recursive deletion, arbitrary command, path outside the configured root,
+or remote permission/config editing is added. Workspace operations serialize
+with configured build jobs for the same project. Build/test continues to use
+the operator's fixed operation IDs and argv, never caller-supplied commands.
+The workspace API is **not a process sandbox**: any build/test of edited code
+can execute that code with the service account's permissions, and path checks
+cannot defeat a hostile concurrent local filesystem actor. Enable these
+capabilities only for explicitly trusted development sessions in a separately
+isolated low-privilege execution environment with restricted filesystem,
+environment/credentials and network access. Do not rely on these checks for
+tenant isolation. Keep build scripts and service configuration outside writable
+roots. Review changes before granting execution. Platform-specific NTFS
+junction/replacement and real build tests are required before deployment.

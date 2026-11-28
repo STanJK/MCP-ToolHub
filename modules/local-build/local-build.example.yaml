@@ -9,6 +9,13 @@ projects:
     description: Example project
     root: 'C:\Development\ExampleProject'
 
+    # Disabled by default. A local operator may explicitly grant only these
+    # workspace paths. Editable code plus build/test is code execution under
+    # the service account; use a dedicated restricted execution environment.
+    # workspace:
+    #   read_paths: ["src/", "tests/", "Cargo.toml", "Cargo.lock"]
+    #   write_paths: ["src/", "tests/"]
+
     operations:
       git-status:
         description: Show git status

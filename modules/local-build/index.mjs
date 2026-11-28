@@ -8,9 +8,11 @@ import { z } from "zod";
 import { runGitSyncGenerated } from "./builtins/git-sync-generated.mjs";
 import { runCargoInitRust } from "./builtins/cargo-init-rust.mjs";
 import { listProjectDirectory } from "./directory-listing.mjs";
+import { workspaceOperation, MAX_FILE_BYTES } from "./workspace.mjs";
 
 const jobs = new Map();
 const activeJobByProject = new Map();
+const activeWorkspaceByProject = new Set();
 const MAX_RETAINED_TERMINAL_JOBS = 16;
 const TERMINAL_STATUSES = new Set(["completed", "spawn_error", "cancelled", "timed_out", "refused", "failed"]);
 
@@ -32,7 +34,7 @@ async function loadBridgeConfig(configPath) {
 }
 
 function getProject(config, projectId) {
-  const project = config.projects[projectId];
+  const project = Object.hasOwn(config.projects, projectId) ? config.projects[projectId] : null;
   if (!project) throw new Error(`Unknown project: ${projectId}`);
   if (typeof project.root !== "string" || project.root.length === 0) {
     throw new Error(`Project ${projectId} is missing root`);
@@ -47,7 +49,7 @@ function getProject(config, projectId) {
 }
 
 function getOperation(project, operationId) {
-  const operation = project.operations[operationId];
+  const operation = Object.hasOwn(project.operations, operationId) ? project.operations[operationId] : null;
   if (!operation) throw new Error(`Unknown operation: ${operationId}`);
 
   const hasProgram = typeof operation.program === "string" && operation.program.length > 0;
@@ -399,6 +401,9 @@ function startBuiltinOperation(job, cwd, operation) {
 }
 
 function startOperation(config, projectId, project, operationId, operation) {
+  if (activeWorkspaceByProject.has(projectId)) {
+    return { ok: false, status: "busy", project: projectId, operation: operationId, message: "Workspace operation in progress" };
+  }
   const existingRunId = activeJobByProject.get(projectId);
   if (existingRunId) {
     const existing = jobs.get(existingRunId);
@@ -522,6 +527,28 @@ export default async function createLocalBuildModule({ moduleId, configPath }) {
             }
           },
           {
+            id: "read_file",
+            title: "Read allowed UTF-8 workspace file",
+            description: "Read bounded text and exact SHA-256 from an explicitly enabled workspace path.",
+            inputSchema: { project: z.string().min(1), path: z.string().min(1).max(512) }
+          },
+          {
+            id: "write_file",
+            title: "Write allowed UTF-8 workspace file",
+            description: "Replace a pinned file or create a new file with explicit null pin. No arbitrary paths, commands, or overwrite without pin.",
+            inputSchema: {
+              project: z.string().min(1), path: z.string().min(1).max(512),
+              expected_sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+              text: z.string().max(MAX_FILE_BYTES)
+            }
+          },
+          {
+            id: "make_directory",
+            title: "Create allowed workspace directory",
+            description: "Create one explicitly allowed relative directory; existing parent required.",
+            inputSchema: { project: z.string().min(1), path: z.string().min(1).max(512) }
+          },
+          {
             id: "run",
             title: "Start Local Build operation",
             description: "Starts one preconfigured operation and returns immediately with a run_id.",
@@ -622,6 +649,22 @@ export default async function createLocalBuildModule({ moduleId, configPath }) {
           project,
           requestedPath: input.path ?? "."
         });
+      }
+
+      if (["read_file", "write_file", "make_directory"].includes(action)) {
+        const project = getProject(config, input.project);
+        // Do not read/modify files during a build or overlap workspace calls
+        // within the same configured project. Release on all return paths.
+        const existing = jobs.get(activeJobByProject.get(input.project));
+        if ((existing && !isTerminal(existing)) || activeWorkspaceByProject.has(input.project)) {
+          return { ok: false, status: "busy", project: input.project, message: "Project operation in progress" };
+        }
+        activeWorkspaceByProject.add(input.project);
+        try {
+          return await workspaceOperation({ projectId: input.project, project, action, input });
+        } finally {
+          activeWorkspaceByProject.delete(input.project);
+        }
       }
 
       if (action === "run") {

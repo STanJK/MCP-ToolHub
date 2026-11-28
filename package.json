@@ -15,7 +15,7 @@
     "setup:dsh-skill": "node ./scripts/install-dsh-toolhub-skill.mjs",
     "setup:local-build-project": "node ./scripts/add-standard-local-build-project.mjs",
     "cc:build": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-cc-module.ps1",
-    "test:local-build": "node --test ./tests/local-build-list-directory.test.mjs"
+    "test:local-build": "node --test ./tests/local-build-list-directory.test.mjs ./tests/local-build-workspace.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.3.1",
